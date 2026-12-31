@@ -110,6 +110,12 @@ class ScreensTest {
         show("record") { RecordScreen(app) }
         compose.onNodeWithText("Export to Excel").assertIsNotEnabled()
         compose.onNodeWithText("Start recording").assertIsEnabled()
+        val field = compose.onNodeWithContentDescription("Seconds between samples")
+        field.performScrollTo().performTextReplacement("0")
+        compose.onNodeWithText("Start recording").assertIsNotEnabled()
+        field.performTextReplacement("600")
+        compose.onNodeWithText("Records every 10 min").assertIsDisplayed()
+        compose.onNodeWithText("Start recording").assertIsEnabled()
         compose.onNodeWithText("Set a time").performScrollTo().performClick()
         save("record_timed")
         compose.onNodeWithContentDescription("Minutes").performTextReplacement("0")

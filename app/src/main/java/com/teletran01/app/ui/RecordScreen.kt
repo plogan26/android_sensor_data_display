@@ -70,6 +70,7 @@ fun RecordScreen(app: TeletranApp) {
     val status by app.recordings.status.collectAsStateWithLifecycle()
 
     var chosen by rememberSaveable { mutableStateOf(RecordableSensor.entries.toList()) }
+    var interval by rememberSaveable { mutableStateOf("1") }
     var timed by rememberSaveable { mutableStateOf(false) }
     var hours by rememberSaveable { mutableStateOf("0") }
     var minutes by rememberSaveable { mutableStateOf("10") }
@@ -79,10 +80,11 @@ fun RecordScreen(app: TeletranApp) {
     var exporting by remember { mutableStateOf(false) }
 
     val durationMs = durationMs(hours, minutes, seconds)
+    val intervalSeconds = interval.toLongOrNull() ?: 0
 
     fun start() {
         exportMessage = null
-        RecordingService.start(context, chosen.toSet(), durationMs.takeIf { timed })
+        RecordingService.start(context, chosen.toSet(), intervalSeconds * 1000, durationMs.takeIf { timed })
     }
     // Recording works without this permission; only the notification would be missing.
     val askNotifications = rememberLauncherForActivityResult(RequestPermission()) { start() }
@@ -117,6 +119,23 @@ fun RecordScreen(app: TeletranApp) {
                         chosen = if (on) chosen + sensor else chosen - sensor
                     }
                 }
+            }
+            Panel {
+                Text("Time between samples:", style = TitleStyle)
+                Row(
+                    Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NumberBox(
+                        interval, "Seconds between samples", "seconds", !status.active,
+                        maxDigits = 5,
+                    ) { interval = it }
+                }
+                Text(
+                    intervalText(intervalSeconds), Modifier.padding(start = 12.dp),
+                    style = BodyStyle,
+                )
             }
             Panel {
                 Text("Duration:", style = TitleStyle)
@@ -154,7 +173,8 @@ fun RecordScreen(app: TeletranApp) {
                             else startAskingFirst()
                         },
                         Modifier.weight(1f),
-                        enabled = chosen.isNotEmpty() && (!timed || durationMs > 0) && !exporting,
+                        enabled = chosen.isNotEmpty() && intervalSeconds > 0 &&
+                            (!timed || durationMs > 0) && !exporting,
                     )
                 }
                 BoxButton(
@@ -186,6 +206,14 @@ fun durationMs(hours: String, minutes: String, seconds: String): Long {
     return ((n(hours) * 60 + n(minutes)) * 60 + n(seconds)) * 1000
 }
 
+/** For example "Records every 10 min" for 600. */
+fun intervalText(seconds: Long): String {
+    if (seconds <= 0) return "Enter 1 or more"
+    val parts = listOf(seconds / 3600 to "h", seconds / 60 % 60 to "min", seconds % 60 to "s")
+    return "Records every " +
+        parts.filter { it.first > 0 }.joinToString(" ") { (n, unit) -> "$n $unit" }
+}
+
 /** For example Teletran_01_2026-12-31_154100.xlsx, without characters that file names cannot hold. */
 fun exportName(appName: String, time: LocalDateTime = LocalDateTime.now()): String {
     val safe = appName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "-")
@@ -205,12 +233,12 @@ private fun StatusText(status: RecordingStatus, exportMessage: String?) {
         status.active -> {
             val elapsed = formatDuration((now - status.startedMs).coerceAtLeast(0))
             val total = status.durationMs?.let { " of ${formatDuration(it)}" }.orEmpty()
-            "Recording $elapsed$total"
+            "Recording $elapsed$total, samples: ${status.samples}"
         }
         exportMessage != null -> exportMessage
         status.error != null -> status.error
         status.hasData && !status.exported -> "Recording ready to export"
-        else -> "Ready. Takes one sample per second."
+        else -> "Ready"
     }
     Text(text, style = HeadingStyle.copy(color = if (status.active) Accent else ValueColor))
 }
@@ -251,12 +279,17 @@ private fun DurationOption(
 
 @Composable
 private fun NumberBox(
-    value: String, name: String, unit: String, enabled: Boolean, onChange: (String) -> Unit,
+    value: String,
+    name: String,
+    unit: String,
+    enabled: Boolean,
+    maxDigits: Int = 3,
+    onChange: (String) -> Unit,
 ) {
     BasicTextField(
         value,
-        { text -> if (text.length <= 3 && text.all { it in '0'..'9' }) onChange(text) },
-        Modifier.width(56.dp).border(2.dp, Line).padding(vertical = 10.dp)
+        { text -> if (text.length <= maxDigits && text.all { it in '0'..'9' }) onChange(text) },
+        Modifier.width((20 + 12 * maxDigits).dp).border(2.dp, Line).padding(vertical = 10.dp)
             .semantics { contentDescription = name },
         enabled = enabled,
         textStyle = HeadingStyle.copy(color = ValueColor, textAlign = TextAlign.Center),

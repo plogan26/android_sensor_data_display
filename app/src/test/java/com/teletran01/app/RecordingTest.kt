@@ -3,6 +3,7 @@ package com.teletran01.app
 import com.teletran01.app.recording.RecordableSensor
 import com.teletran01.app.recording.RecordingStore
 import com.teletran01.app.recording.XlsxWriter
+import com.teletran01.app.recording.nextSampleMs
 import com.teletran01.app.sensors.BluetoothReading
 import com.teletran01.app.sensors.ConnectionTimer
 import com.teletran01.app.sensors.HeadingReading
@@ -12,6 +13,7 @@ import com.teletran01.app.sensors.Readings
 import com.teletran01.app.ui.durationMs
 import com.teletran01.app.ui.exportName
 import com.teletran01.app.ui.headingText
+import com.teletran01.app.ui.intervalText
 import java.io.File
 import java.util.TimeZone
 import java.util.zip.ZipFile
@@ -123,7 +125,17 @@ class RecordingTest {
         assertEquals("A-B- Sam's_2026-12-31_154100.xlsx", exportName("A/B: Sam's", time))
     }
 
+    @Test fun samplesKeepToFixedTimesAndSkipMissedOnes() {
+        assertEquals(1_600_000, nextSampleMs(1_000_000, 600_000, 1_000_020))
+        assertEquals(1_600_000, nextSampleMs(1_000_000, 600_000, 1_599_999))
+        assertEquals(2_200_000, nextSampleMs(1_000_000, 600_000, 1_600_000))
+        assertEquals(1_009_000, nextSampleMs(1_000_000, 1_000, 1_008_300)) // stalled for 8 s
+    }
+
     @Test fun formatting() {
+        assertEquals("Records every 1 s", intervalText(1))
+        assertEquals("Records every 10 min", intervalText(600))
+        assertEquals("Records every 1 h 1 min 5 s", intervalText(3665))
         assertEquals("0° N\ntrue", headingText(HeadingReading(359.7f, true)))
         assertEquals(5_405_000, durationMs("1", "30", "5"))
         assertEquals(0, durationMs("", "", ""))

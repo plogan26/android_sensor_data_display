@@ -32,9 +32,16 @@ private const val NOTIFICATION_ID = 1
 private const val ACTION_STOP = "stop"
 private const val EXTRA_SENSORS = "sensors"
 private const val EXTRA_DURATION = "duration"
-const val SAMPLE_INTERVAL_MS = 1000L
+private const val EXTRA_INTERVAL = "interval"
 
-/** Samples the chosen sensors once a second, including while the screen is off. */
+/**
+ * The first sample time after [nowMs]. Samples fall at fixed multiples of the interval so that
+ * small delays do not add up, and any that were missed are skipped.
+ */
+fun nextSampleMs(startMs: Long, intervalMs: Long, nowMs: Long): Long =
+    startMs + ((nowMs - startMs) / intervalMs + 1) * intervalMs
+
+/** Samples the chosen sensors at the chosen interval, including while the screen is off. */
 class RecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as TeletranApp
@@ -51,12 +58,15 @@ class RecordingService : Service() {
             recording = true
             sensors = intent.getStringArrayExtra(EXTRA_SENSORS).orEmpty()
                 .map(RecordableSensor::valueOf).toSet()
-            begin(intent.getLongExtra(EXTRA_DURATION, 0).takeIf { it > 0 })
+            begin(
+                durationMs = intent.getLongExtra(EXTRA_DURATION, 0).takeIf { it > 0 },
+                intervalMs = intent.getLongExtra(EXTRA_INTERVAL, 0).coerceAtLeast(1000),
+            )
         }
         return START_NOT_STICKY
     }
 
-    private fun begin(durationMs: Long?) {
+    private fun begin(durationMs: Long?, intervalMs: Long) {
         startForeground(NOTIFICATION_ID, notification(), serviceType())
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:recording")
@@ -64,7 +74,7 @@ class RecordingService : Service() {
         app.sensors.acquire(this)
         scope.launch {
             try {
-                record(durationMs)
+                record(durationMs, intervalMs)
             } catch (e: IOException) {
                 app.recordings.finish(sensors, "Recording stopped: ${e.message}")
             }
@@ -72,20 +82,20 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun record(durationMs: Long?) {
+    private suspend fun record(durationMs: Long?, intervalMs: Long) {
         val start = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) { app.recordings.begin(start, durationMs) }
         var due = start
         while (durationMs == null || due - start < durationMs) {
-            // Aim at fixed times so that delays do not add up over a long recording.
             delay(due - SystemClock.elapsedRealtime())
             val readings = app.sensors.readings.value
             val rows = sensors.sorted().flatMap { it.rows(readings, SystemClock.elapsedRealtime()) }
             val time = System.currentTimeMillis()
             withContext(Dispatchers.IO) { app.recordings.append(time, rows) }
-            due += SAMPLE_INTERVAL_MS
+            due = nextSampleMs(start, intervalMs, SystemClock.elapsedRealtime())
         }
-        delay(due - SystemClock.elapsedRealtime())
+        // The duration may end before the next sample is due.
+        delay(start + durationMs - SystemClock.elapsedRealtime())
     }
 
     override fun onDestroy() {
@@ -127,10 +137,16 @@ class RecordingService : Service() {
 
     companion object {
         /** A null [durationMs] records until stopped. */
-        fun start(context: Context, sensors: Set<RecordableSensor>, durationMs: Long?) {
+        fun start(
+            context: Context,
+            sensors: Set<RecordableSensor>,
+            intervalMs: Long,
+            durationMs: Long?,
+        ) {
             context.startForegroundService(
                 Intent(context, RecordingService::class.java)
                     .putExtra(EXTRA_SENSORS, sensors.map { it.name }.toTypedArray())
+                    .putExtra(EXTRA_INTERVAL, intervalMs)
                     .putExtra(EXTRA_DURATION, durationMs ?: 0L),
             )
         }
