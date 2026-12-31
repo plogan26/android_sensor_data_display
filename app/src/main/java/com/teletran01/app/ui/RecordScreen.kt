@@ -1,0 +1,268 @@
+package com.teletran01.app.ui
+
+import android.Manifest.permission.POST_NOTIFICATIONS
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.teletran01.app.R
+import com.teletran01.app.TeletranApp
+import com.teletran01.app.recording.RecordableSensor
+import com.teletran01.app.recording.RecordingService
+import com.teletran01.app.recording.RecordingStatus
+import com.teletran01.app.sensors.has
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+
+private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+@Composable
+fun RecordScreen(app: TeletranApp) {
+    val context = LocalContext.current
+    val scope = LocalLifecycleOwner.current.lifecycleScope // outlives a switch to another tab
+    val status by app.recordings.status.collectAsStateWithLifecycle()
+
+    var chosen by rememberSaveable { mutableStateOf(RecordableSensor.entries.toList()) }
+    var timed by rememberSaveable { mutableStateOf(false) }
+    var hours by rememberSaveable { mutableStateOf("0") }
+    var minutes by rememberSaveable { mutableStateOf("10") }
+    var seconds by rememberSaveable { mutableStateOf("0") }
+    var confirmReplace by rememberSaveable { mutableStateOf(false) }
+    var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+
+    val durationMs = durationMs(hours, minutes, seconds)
+
+    fun start() {
+        exportMessage = null
+        RecordingService.start(context, chosen.toSet(), durationMs.takeIf { timed })
+    }
+    // Recording works without this permission; only the notification would be missing.
+    val askNotifications = rememberLauncherForActivityResult(RequestPermission()) { start() }
+    fun startAskingFirst() {
+        if (context.has(POST_NOTIFICATIONS)) start() else askNotifications.launch(POST_NOTIFICATIONS)
+    }
+
+    val saveAs = rememberLauncherForActivityResult(CreateDocument(XLSX)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exporting = true
+        exportMessage = "Exporting…"
+        scope.launch {
+            exportMessage = try {
+                withContext(Dispatchers.IO) {
+                    val out = checkNotNull(app.contentResolver.openOutputStream(uri, "wt"))
+                    out.use(app.recordings::export)
+                }
+                "Excel file saved"
+            } catch (e: Exception) { // storage apps can throw almost anything
+                "Export failed: ${e.message}"
+            }
+            exporting = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Panel {
+                Text("Sensors to record:", style = TitleStyle)
+                RecordableSensor.entries.forEach { sensor ->
+                    SensorRow(sensor, sensor in chosen, !status.active) { on ->
+                        chosen = if (on) chosen + sensor else chosen - sensor
+                    }
+                }
+            }
+            Panel {
+                Text("Duration:", style = TitleStyle)
+                DurationOption("Until I stop", !timed, !status.active) { timed = false }
+                DurationOption("Set a time", timed, !status.active) { timed = true }
+                if (timed) {
+                    Row(
+                        Modifier.padding(start = 48.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NumberBox(hours, "Hours", "h", !status.active) { hours = it }
+                        NumberBox(minutes, "Minutes", "m", !status.active) { minutes = it }
+                        NumberBox(seconds, "Seconds", "s", !status.active) { seconds = it }
+                    }
+                }
+            }
+        }
+        Panel {
+            StatusText(status, exportMessage)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (status.active) {
+                    BoxButton(
+                        "Stop", { RecordingService.stop(context) }, Modifier.weight(1f),
+                        color = Accent,
+                    )
+                } else {
+                    BoxButton(
+                        "Start recording",
+                        {
+                            if (status.hasData && !status.exported) confirmReplace = true
+                            else startAskingFirst()
+                        },
+                        Modifier.weight(1f),
+                        enabled = chosen.isNotEmpty() && (!timed || durationMs > 0) && !exporting,
+                    )
+                }
+                BoxButton(
+                    "Export to Excel", { saveAs.launch(exportName(context.getString(R.string.app_name))) }, Modifier.weight(1f),
+                    enabled = !status.active && status.hasData && !exporting,
+                )
+            }
+        }
+    }
+
+    if (confirmReplace) {
+        AlertDialog(
+            onDismissRequest = { confirmReplace = false },
+            title = { Text("Replace the last recording?") },
+            text = { Text("It hasn't been exported, and starting a new one deletes it.") },
+            confirmButton = {
+                TextButton({
+                    confirmReplace = false
+                    startAskingFirst()
+                }) { Text("Replace") }
+            },
+            dismissButton = { TextButton({ confirmReplace = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+fun durationMs(hours: String, minutes: String, seconds: String): Long {
+    fun n(text: String) = text.toLongOrNull() ?: 0
+    return ((n(hours) * 60 + n(minutes)) * 60 + n(seconds)) * 1000
+}
+
+/** For example Teletran_01_2026-12-31_154100.xlsx, without characters that file names cannot hold. */
+fun exportName(appName: String, time: LocalDateTime = LocalDateTime.now()): String {
+    val safe = appName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "-")
+    return "${safe}_${time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"))}.xlsx"
+}
+
+@Composable
+private fun StatusText(status: RecordingStatus, exportMessage: String?) {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(status.active) {
+        while (status.active) {
+            now = SystemClock.elapsedRealtime()
+            delay(250)
+        }
+    }
+    val text = when {
+        status.active -> {
+            val elapsed = formatDuration((now - status.startedMs).coerceAtLeast(0))
+            val total = status.durationMs?.let { " of ${formatDuration(it)}" }.orEmpty()
+            "Recording $elapsed$total"
+        }
+        exportMessage != null -> exportMessage
+        status.error != null -> status.error
+        status.hasData && !status.exported -> "Recording ready to export"
+        else -> "Ready. Takes one sample per second."
+    }
+    Text(text, style = HeadingStyle.copy(color = if (status.active) Accent else ValueColor))
+}
+
+@Composable
+private fun SensorRow(
+    sensor: RecordableSensor, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .toggleable(checked, enabled, Role.Checkbox, onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked, null, Modifier.padding(horizontal = 12.dp), enabled,
+            CheckboxDefaults.colors(uncheckedColor = Line, checkmarkColor = Color.Black),
+        )
+        Column {
+            Text(sensor.label, style = HeadingStyle.copy(color = ValueColor))
+            Text(sensor.detail, style = BodyStyle)
+        }
+    }
+}
+
+@Composable
+private fun DurationOption(
+    text: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(selected, enabled, Role.RadioButton, onSelect),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, null, Modifier.padding(horizontal = 12.dp), enabled)
+        Text(text, style = HeadingStyle.copy(color = ValueColor))
+    }
+}
+
+@Composable
+private fun NumberBox(
+    value: String, name: String, unit: String, enabled: Boolean, onChange: (String) -> Unit,
+) {
+    BasicTextField(
+        value,
+        { text -> if (text.length <= 3 && text.all { it in '0'..'9' }) onChange(text) },
+        Modifier.width(56.dp).border(2.dp, Line).padding(vertical = 10.dp)
+            .semantics { contentDescription = name },
+        enabled = enabled,
+        textStyle = HeadingStyle.copy(color = ValueColor, textAlign = TextAlign.Center),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        cursorBrush = SolidColor(ValueColor),
+    )
+    Text(unit, Modifier.padding(end = 6.dp), style = HeadingStyle)
+}

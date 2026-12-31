@@ -1,0 +1,85 @@
+package com.teletran01.app.sensors
+
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.Manifest.permission.BLUETOOTH_CONNECT
+import android.content.Context
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+fun Context.has(permission: String) = checkSelfPermission(permission) == PERMISSION_GRANTED
+
+/**
+ * Runs every sensor source while at least one user (the visible app, a recording) holds it,
+ * and publishes the latest values. Call only from the main thread.
+ */
+class SensorHub(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val state = MutableStateFlow(Readings())
+    val readings = state.asStateFlow()
+
+    private val location = LocationSource(context) { fix ->
+        state.update { it.copy(location = fix) }
+    }
+    private val compass = CompassSource(context, { state.value.location }) { heading ->
+        state.update { it.copy(heading = heading) }
+    }
+    private val bluetooth = BluetoothSource(context)
+    private val wifi = WifiSource(context)
+    private val cellular = CellularSource(context)
+
+    private val holders = mutableSetOf<Any>()
+    private var polling: Job? = null
+
+    fun acquire(holder: Any) {
+        if (holders.add(holder) && holders.size == 1) {
+            compass.start()
+            wifi.start()
+            startPermissionBound()
+            polling = scope.launch {
+                while (isActive) {
+                    state.update {
+                        it.copy(
+                            bluetooth = bluetooth.poll(),
+                            wifi = wifi.poll(),
+                            cellular = cellular.poll(),
+                        )
+                    }
+                    delay(1000)
+                }
+            }
+        }
+    }
+
+    fun release(holder: Any) {
+        if (holders.remove(holder) && holders.isEmpty()) {
+            polling?.cancel()
+            location.stop()
+            compass.stop()
+            bluetooth.stop()
+            wifi.stop()
+            cellular.stop()
+        }
+    }
+
+    /** Starts whatever a newly granted permission has unlocked. */
+    fun onPermissionsChanged() {
+        if (holders.isEmpty()) return
+        wifi.stop() // re-register so Android includes the network name
+        wifi.start()
+        startPermissionBound()
+    }
+
+    private fun startPermissionBound() {
+        if (context.has(ACCESS_FINE_LOCATION)) location.start()
+        if (context.has(BLUETOOTH_CONNECT)) bluetooth.start()
+    }
+}

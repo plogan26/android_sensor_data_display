@@ -1,0 +1,98 @@
+package com.teletran01.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import com.teletran01.app.sensors.BluetoothReading
+import com.teletran01.app.sensors.HeadingReading
+import com.teletran01.app.sensors.LocationReading
+import com.teletran01.app.sensors.NetworkReading
+import com.teletran01.app.sensors.Readings
+import com.teletran01.app.ui.Access
+import com.teletran01.app.ui.LocationScreen
+import com.teletran01.app.ui.MapState
+import com.teletran01.app.ui.RecordScreen
+import com.teletran01.app.ui.SignalsScreen
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Runs each screen at the S23 Ultra's size and saves a picture in build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w384dp-h740dp-450dpi")
+class ScreensTest {
+    @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private val readings = Readings(
+        location = LocationReading(42.3601, -71.0589, 43.5, true, 0),
+        heading = HeadingReading(37f, true),
+        bluetooth = listOf(
+            BluetoothReading("AA", "Headphones", 80, -61),
+            BluetoothReading("BB", "Watch", 55, null),
+        ),
+        wifi = NetworkReading("Home", -48, 0, true),
+        cellular = NetworkReading("Carrier (5G)", -95, 0, false),
+    )
+
+    private fun show(name: String, content: @Composable () -> Unit) {
+        compose.setContent { Box(Modifier.fillMaxSize().background(Color.Black)) { content() } }
+        save(name)
+    }
+
+    private fun save(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun location() {
+        show("location") { LocationScreen(readings, Access(true) {}, MapState()) }
+        compose.onNodeWithText("Longitude: -71.058900°").assertIsDisplayed()
+        compose.onNodeWithText("Altitude: 44 m (143 ft)").assertIsDisplayed()
+    }
+
+    @Test fun locationDenied() {
+        show("location_denied") { LocationScreen(Readings(), Access(false) {}, MapState()) }
+        compose.onNodeWithText("Allow location access").assertIsDisplayed()
+    }
+
+    @Test fun signals() {
+        show("signals") { SignalsScreen(readings, Access(true) {}) }
+        compose.onNodeWithText("Headphones (80% / -61 dBm)").assertIsDisplayed()
+        compose.onNodeWithText("Watch (55% / signal n/a)").assertIsDisplayed()
+    }
+
+    @Test fun record() {
+        val app = RuntimeEnvironment.getApplication() as TeletranApp
+        show("record") { RecordScreen(app) }
+        compose.onNodeWithText("Export to Excel").assertIsNotEnabled()
+        compose.onNodeWithText("Start recording").assertIsEnabled()
+        compose.onNodeWithText("Set a time").performScrollTo().performClick()
+        save("record_timed")
+        compose.onNodeWithContentDescription("Minutes").performTextReplacement("0")
+        compose.onNodeWithText("Start recording").assertIsNotEnabled()
+    }
+}
