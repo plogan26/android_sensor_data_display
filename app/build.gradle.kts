@@ -15,8 +15,8 @@ android {
         applicationId = "com.teletran01.app"
         minSdk = 33 // Android 13, which the S23 Ultra launched with
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2.0"
+        versionCode = 3
+        versionName = "1.3.0"
         // Quoted, with backslashes and quotes escaped, so that Android keeps the text as written.
         val escaped = appName.replace(Regex("""[\\'"]""")) { "\\" + it.value }
         resValue("string", "app_name", "\"$escaped\"")

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Point
+import android.net.Uri
 import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,23 +39,30 @@ class MapState {
     var center: GeoPoint? = null
 }
 
-private val Tiles = object : OnlineTileSourceBase(
-    "carto-voyager", 1, 19, 512, "@2x.png",
-    arrayOf("https://a.basemaps.cartocdn.com/rastertiles/voyager/"),
+/**
+ * CARTO Voyager tiles. Without a valid key CARTO still answers 200 OK, but with a picture that says
+ * a key is required. Tiles are cached by source name, so each key gets its own name: otherwise those
+ * pictures would stay on the map after the right key is entered.
+ */
+class CartoTiles(private val key: String) : OnlineTileSourceBase(
+    "carto-voyager-%08x".format(key.hashCode()), 1, 19, 512, "@2x.png",
+    arrayOf("https://basemaps.cartocdn.com/rastertiles/voyager/"),
 ) {
     override fun getTileURLString(index: Long) = baseUrl +
         "${MapTileIndex.getZoom(index)}/${MapTileIndex.getX(index)}/${MapTileIndex.getY(index)}" +
-        mImageFilenameEnding
+        mImageFilenameEnding + "?key=" + Uri.encode(key)
 }
 
 @SuppressLint("ClickableViewAccessibility") // only watches touches, never consumes them
 @Composable
-fun LocationMap(fix: LocationReading?, state: MapState, modifier: Modifier = Modifier) {
+fun LocationMap(
+    fix: LocationReading?, state: MapState, mapKey: String, modifier: Modifier = Modifier,
+) {
     Box(modifier.fillMaxSize().clipToBounds()) {
         AndroidView(
             factory = { context ->
                 MapView(context).apply {
-                    setTileSource(Tiles)
+                    setTileSource(CartoTiles(mapKey))
                     isTilesScaledToDpi = true
                     setMultiTouchControls(true)
                     zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)

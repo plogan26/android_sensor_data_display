@@ -23,14 +23,17 @@ import com.teletran01.app.sensors.LocationReading
 import com.teletran01.app.sensors.NetworkReading
 import com.teletran01.app.sensors.Readings
 import com.teletran01.app.ui.Access
+import com.teletran01.app.ui.CartoTiles
 import com.teletran01.app.ui.LocationScreen
 import com.teletran01.app.ui.MapState
 import com.teletran01.app.ui.RecordScreen
 import com.teletran01.app.ui.SignalsScreen
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.osmdroid.util.MapTileIndex
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -69,14 +72,31 @@ class ScreensTest {
     }
 
     @Test fun location() {
-        show("location") { LocationScreen(readings, Access(true) {}, MapState()) }
+        show("location") { LocationScreen(readings, Access(true) {}, MapState(), "test-key") {} }
         compose.onNodeWithText("Longitude: -71.058900°").assertIsDisplayed()
         compose.onNodeWithText("Altitude: 44 m (143 ft)").assertIsDisplayed()
     }
 
     @Test fun locationDenied() {
-        show("location_denied") { LocationScreen(Readings(), Access(false) {}, MapState()) }
+        show("location_denied") { LocationScreen(Readings(), Access(false) {}, MapState(), "") {} }
         compose.onNodeWithText("Allow location access").assertIsDisplayed()
+    }
+
+    @Test fun mapKeyIsAskedForAndSaved() {
+        val app = RuntimeEnvironment.getApplication() as TeletranApp
+        show("map_key") {
+            LocationScreen(readings, Access(true) {}, MapState(), app.mapKey, app::saveMapKey)
+        }
+        compose.onNodeWithText("Enter map key").performClick()
+        save("map_key_form")
+        compose.onNodeWithContentDescription("CARTO map key").performTextReplacement(" abc 1&2 ")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Map key").assertIsDisplayed()
+        assertEquals("abc 1&2", app.getSharedPreferences("settings", 0).getString("map_key", null))
+        assertEquals(
+            "https://basemaps.cartocdn.com/rastertiles/voyager/3/1/2@2x.png?key=abc%201%262",
+            CartoTiles(app.mapKey).getTileURLString(MapTileIndex.getTileIndex(3, 1, 2)),
+        )
     }
 
     @Test fun signals() {

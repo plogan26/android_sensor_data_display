@@ -61,7 +61,7 @@ fun TeletranUi(app: TeletranApp) {
                             val access = rememberAccess(
                                 app, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION,
                             )
-                            LocationScreen(readings, access, mapState)
+                            LocationScreen(readings, access, mapState, app.mapKey, app::saveMapKey)
                         }
                         Tab.SIGNALS -> SignalsScreen(readings, rememberAccess(app, BLUETOOTH_CONNECT))
                         Tab.RECORD -> RecordScreen(app)
