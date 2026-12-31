@@ -1,6 +1,7 @@
 package com.teletran01.app.recording
 
 import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.Manifest.permission.RECORD_AUDIO
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +26,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val CHANNEL = "recording"
 private const val NOTIFICATION_ID = 1
@@ -72,6 +75,7 @@ class RecordingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:recording")
             .apply { acquire() } // held until the user or the timer stops the recording
         app.sensors.acquire(this)
+        if (usesMicrophone()) app.sensors.listen(this)
         scope.launch {
             try {
                 record(durationMs, intervalMs)
@@ -83,6 +87,10 @@ class RecordingService : Service() {
     }
 
     private suspend fun record(durationMs: Long?, intervalMs: Long) {
+        if (usesMicrophone()) {
+            // The microphone takes a moment to start. Without this the first row would be blank.
+            withTimeoutOrNull(3000) { app.sensors.readings.first { it.sound != null } }
+        }
         val start = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) { app.recordings.begin(start, durationMs) }
         var due = start
@@ -101,17 +109,24 @@ class RecordingService : Service() {
     override fun onDestroy() {
         scope.cancel()
         app.recordings.finish(sensors)
+        app.sensors.stopListening(this)
         app.sensors.release(this)
         wakeLock?.release()
         super.onDestroy()
     }
 
     @Suppress("DEPRECATION") // TYPE_NONE is only discouraged from API 34, where it is not used
-    private fun serviceType() = when {
-        has(ACCESS_FINE_LOCATION) -> ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+    private fun serviceType(): Int {
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+        if (has(ACCESS_FINE_LOCATION)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (usesMicrophone()) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (type == ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE && Build.VERSION.SDK_INT >= 34) {
+            type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        return type
     }
+
+    private fun usesMicrophone() = RecordableSensor.SOUND in sensors && has(RECORD_AUDIO)
 
     private fun notification(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(

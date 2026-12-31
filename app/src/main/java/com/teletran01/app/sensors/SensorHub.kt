@@ -2,6 +2,7 @@ package com.teletran01.app.sensors
 
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.BLUETOOTH_CONNECT
+import android.Manifest.permission.RECORD_AUDIO
 import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,9 @@ class SensorHub(private val context: Context) {
     private val wifi = WifiSource(context)
     private val cellular = CellularSource(context)
 
+    private val sound = SoundSource(context) { reading -> state.update { it.copy(sound = reading) } }
+
+    private val listeners = mutableSetOf<Any>()
     private val holders = mutableSetOf<Any>()
     private var polling: Job? = null
 
@@ -68,6 +72,19 @@ class SensorHub(private val context: Context) {
             wifi.stop()
             cellular.stop()
         }
+    }
+
+    /**
+     * The microphone runs only while something needs it, not whenever the app is open: Android shows
+     * an indicator, and listening uses battery. Safe to repeat, for example after permission is given.
+     */
+    fun listen(listener: Any) {
+        listeners.add(listener)
+        if (context.has(RECORD_AUDIO)) sound.start()
+    }
+
+    fun stopListening(listener: Any) {
+        if (listeners.remove(listener) && listeners.isEmpty()) sound.stop()
     }
 
     /** Starts whatever a newly granted permission has unlocked. */

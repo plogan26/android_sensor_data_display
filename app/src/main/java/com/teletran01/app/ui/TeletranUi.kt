@@ -3,6 +3,7 @@ package com.teletran01.app.ui
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.BLUETOOTH_CONNECT
+import android.Manifest.permission.RECORD_AUDIO
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -39,11 +40,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.teletran01.app.TeletranApp
 import com.teletran01.app.sensors.has
 
-enum class Tab(val label: String) { LOCATION("Location"), SIGNALS("Signals"), RECORD("Record") }
+enum class Tab(val label: String) { LOCATION("Location"), SIGNALS("Signals"), AUDIO("Audio"), RECORD("Record") }
 
 @Composable
 fun TeletranUi(app: TeletranApp) {
@@ -64,6 +66,14 @@ fun TeletranUi(app: TeletranApp) {
                             LocationScreen(readings, access, mapState, app.mapKey, app::saveMapKey)
                         }
                         Tab.SIGNALS -> SignalsScreen(readings, rememberAccess(app, BLUETOOTH_CONNECT))
+                        Tab.AUDIO -> {
+                            val access = rememberAccess(app, RECORD_AUDIO)
+                            LifecycleStartEffect(access.granted) {
+                                app.sensors.listen(Tab.AUDIO)
+                                onStopOrDispose { app.sensors.stopListening(Tab.AUDIO) }
+                            }
+                            AudioScreen(readings.sound, access)
+                        }
                         Tab.RECORD -> RecordScreen(app)
                     }
                 }

@@ -69,7 +69,7 @@ class RecordingTest {
         assertEquals(
             listOf(
                 "Location", "Altitude", "Compass", "BT Sam's &lt;Buds&gt; -L-R-- a very l",
-                "BT Watch", "Wi-Fi", "Cellular",
+                "BT Watch", "Wi-Fi", "Cellular", "Sound",
             ),
             names,
         )

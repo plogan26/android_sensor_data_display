@@ -1,10 +1,11 @@
 package com.teletran01.app.ui
 
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.Manifest.permission.RECORD_AUDIO
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,10 +87,14 @@ fun RecordScreen(app: TeletranApp) {
         exportMessage = null
         RecordingService.start(context, chosen.toSet(), intervalSeconds * 1000, durationMs.takeIf { timed })
     }
-    // Recording works without this permission; only the notification would be missing.
-    val askNotifications = rememberLauncherForActivityResult(RequestPermission()) { start() }
+    // Recording goes ahead whatever the answer. Without these permissions there is no notification,
+    // and the sound worksheet has blank values.
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { start() }
     fun startAskingFirst() {
-        if (context.has(POST_NOTIFICATIONS)) start() else askNotifications.launch(POST_NOTIFICATIONS)
+        val missing = listOfNotNull(
+            POST_NOTIFICATIONS, RECORD_AUDIO.takeIf { RecordableSensor.SOUND in chosen },
+        ).filterNot(context::has)
+        if (missing.isEmpty()) start() else ask.launch(missing.toTypedArray())
     }
 
     val saveAs = rememberLauncherForActivityResult(CreateDocument(XLSX)) { uri ->

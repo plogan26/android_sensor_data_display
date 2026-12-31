@@ -35,6 +35,8 @@ data class Readings(
     val bluetooth: List<BluetoothReading> = emptyList(),
     val wifi: NetworkReading? = null,
     val cellular: NetworkReading? = null,
+    /** Null unless something is listening, see [SensorHub.listen]. */
+    val sound: SoundReading? = null,
 )
 
 /** Works out how long a polled connection has been up. Not thread safe. */

@@ -22,7 +22,9 @@ import com.teletran01.app.sensors.HeadingReading
 import com.teletran01.app.sensors.LocationReading
 import com.teletran01.app.sensors.NetworkReading
 import com.teletran01.app.sensors.Readings
+import com.teletran01.app.sensors.SoundReading
 import com.teletran01.app.ui.Access
+import com.teletran01.app.ui.AudioScreen
 import com.teletran01.app.ui.CartoTiles
 import com.teletran01.app.ui.LocationScreen
 import com.teletran01.app.ui.MapState
@@ -103,6 +105,22 @@ class ScreensTest {
         show("signals") { SignalsScreen(readings, Access(true) {}) }
         compose.onNodeWithText("Headphones (80% / -61 dBm)").assertIsDisplayed()
         compose.onNodeWithText("Watch (55% / signal n/a)").assertIsDisplayed()
+    }
+
+    @Test fun audio() {
+        val history = List(200) { 48f + 14f * kotlin.math.sin(it / 9f) + it % 5 }
+        val sound = SoundReading(
+            62.4f, 34f, 57f, 81f, 440f, listOf(22f, 31f, 40f, 49f, 58f, 55f, 47f, 41f, 33f, 18f),
+            history, 0,
+        )
+        show("audio") { AudioScreen(sound, Access(true) {}) }
+        compose.onNodeWithText("62 dBA").assertIsDisplayed()
+        compose.onNodeWithText("Strongest tone: 440 Hz (A4)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun audioDenied() {
+        show("audio_denied") { AudioScreen(null, Access(false) {}) }
+        compose.onNodeWithText("Allow microphone access").assertIsDisplayed()
     }
 
     @Test fun record() {
