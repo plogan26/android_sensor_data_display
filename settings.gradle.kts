@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Teletran_01"
 include(":app")
+include(":watch")

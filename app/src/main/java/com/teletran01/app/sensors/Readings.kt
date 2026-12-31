@@ -48,6 +48,7 @@ data class Readings(
     val cellular: NetworkReading? = null,
     /** Null unless something is listening, see [SensorHub.listen]. */
     val sound: SoundReading? = null,
+    val watch: WatchReading = WatchReading(),
 )
 
 /** Works out how long a polled connection has been up. Not thread safe. */

@@ -3,6 +3,7 @@ package com.teletran01.app.recording
 import com.teletran01.app.sensors.MotionSensor
 import com.teletran01.app.sensors.Readings
 import com.teletran01.app.sensors.THERMAL_LEVELS
+import com.teletran01.app.shared.WatchLink
 import java.math.RoundingMode
 
 /** A fix older than this is recorded as a blank cell instead of repeating an old position. */
@@ -10,6 +11,9 @@ private const val MAX_FIX_AGE_MS = 10_000
 
 /** Likewise for sound, which is measured several times a second. */
 private const val MAX_SOUND_AGE_MS = 2_000
+
+/** The watch sends heart rate about once a second, but the battery only with each request. */
+private const val MAX_HEART_AGE_MS = 15_000
 
 /** One row for one worksheet. Values are Number, String or null (blank cell). */
 data class SheetRow(
@@ -36,6 +40,8 @@ enum class RecordableSensor(val group: String, val label: String) {
     WIFI("Signals", "Wi-Fi"),
     CELLULAR("Signals", "Cellular"),
     SOUND("Audio", "Sound level"),
+    WATCH_BATTERY("Watch", "Watch battery"),
+    HEART_RATE("Watch", "Heart rate"),
     BATTERY("Device", "Battery"),
     THERMAL("Device", "Thermal status");
 
@@ -91,6 +97,22 @@ enum class RecordableSensor(val group: String, val label: String) {
                 readings.battery?.percent, readings.battery?.state, readings.battery?.celsius,
                 readings.battery?.volts, readings.battery?.milliamps,
             )
+            WATCH_BATTERY -> {
+                val watch = readings.watch.takeIf {
+                    nowMs - it.elapsedMs <= WatchLink.REQUEST_LASTS_MS
+                }?.data
+                row(
+                    "Watch - Battery", listOf("Level (%)", "Charging"), watch?.batteryPercent,
+                    watch?.charging?.let { if (it) "Yes" else "No" },
+                )
+            }
+            HEART_RATE -> {
+                val watch = readings.watch.takeIf { nowMs - it.elapsedMs <= MAX_HEART_AGE_MS }?.data
+                row(
+                    "Watch - Heart rate", listOf("Heart rate (bpm)", "On wrist"), watch?.heartRate,
+                    watch?.onWrist?.let { if (it) "Yes" else "No" },
+                )
+            }
             THERMAL -> row(
                 "Thermal status", listOf("Level (0-6)", "Status"),
                 readings.thermalLevel, readings.thermalLevel?.let(THERMAL_LEVELS::getOrNull),

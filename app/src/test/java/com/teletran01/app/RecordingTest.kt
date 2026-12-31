@@ -16,8 +16,12 @@ import com.teletran01.app.sensors.NetworkReading
 import com.teletran01.app.sensors.ProximityReading
 import com.teletran01.app.sensors.Readings
 import com.teletran01.app.sensors.Tilt
+import com.teletran01.app.sensors.WatchReading
+import com.teletran01.app.sensors.WatchStatus
 import com.teletran01.app.sensors.milliamps
 import com.teletran01.app.sensors.tiltFrom
+import com.teletran01.app.sensors.withWatchBattery
+import com.teletran01.app.shared.WatchMessage
 import com.teletran01.app.ui.durationMs
 import com.teletran01.app.ui.exportName
 import com.teletran01.app.ui.fixed
@@ -55,6 +59,9 @@ class RecordingTest {
         magnetic = Axes(3f, 4f, 0f),
         battery = BatteryReading(80, "On battery", 31.2f, 4.05f, -420),
         thermalLevel = 0,
+        watch = WatchReading(
+            WatchStatus.CONNECTED, "Watch", WatchMessage(64, false, true, 72, true), elapsedMs = 0,
+        ),
         wifi = NetworkReading("Home & Away", -48, 0, true),
         cellular = NetworkReading("Carrier (5G)", -95, 0, false),
     )
@@ -88,7 +95,8 @@ class RecordingTest {
                 "Location", "Altitude", "Compass", "Motion - Rotation", "Motion - Accelerometer",
                 "Motion - Gyroscope", "Motion - Gravity", "Motion - Linear acceleration", "Light",
                 "Proximity", "Magnetic field", "BT Sam's &lt;Buds&gt; -L-R-- a very l",
-                "BT Watch", "Wi-Fi", "Cellular", "Sound", "Battery", "Thermal status",
+                "BT Watch", "Wi-Fi", "Cellular", "Sound", "Watch - Battery",
+                "Watch - Heart rate", "Battery", "Thermal status",
             ),
             names,
         )
@@ -129,6 +137,30 @@ class RecordingTest {
         assertEquals(-420, milliamps(-420_000)) // as Android specifies
         assertEquals(-420, milliamps(-420)) // as many Samsung phones report
         assertNull(milliamps(Int.MIN_VALUE))
+    }
+
+    @Test fun watchMessages() {
+        for (message in listOf(WatchMessage(), WatchMessage(64, true, true, 72, false))) {
+            assertEquals(message, WatchMessage.decode(message.encode()))
+        }
+        // Damaged values, and fields from some later version, are dropped.
+        val odd = "battery=900;heart=x;new=1;;measuring=true".toByteArray()
+        assertEquals(WatchMessage(measuring = true), WatchMessage.decode(odd))
+        assertEquals(WatchMessage(), WatchMessage.decode(ByteArray(0)))
+    }
+
+    @Test fun oldWatchReadingsAreBlank() {
+        val heart = { ms: Long -> RecordableSensor.HEART_RATE.rows(readings, ms)[0].values }
+        assertEquals(listOf(72, "Yes"), heart(10_000))
+        assertEquals(listOf(null, null), heart(20_000))
+        val battery = { ms: Long -> RecordableSensor.WATCH_BATTERY.rows(readings, ms)[0].values }
+        assertEquals(listOf(64, "No"), battery(70_000))
+        assertEquals(listOf(null, null), battery(80_000))
+    }
+
+    @Test fun watchBatteryFillsInTheBluetoothList() {
+        val filled = readings.bluetooth.withWatchBattery(readings.watch)
+        assertEquals(listOf(80, 64), filled.map { it.batteryPercent })
     }
 
     @Test fun staleFixIsBlank() {

@@ -47,7 +47,7 @@ import com.teletran01.app.sensors.has
 
 enum class Tab(val label: String) {
     LOCATION("Location"), MOTION("Motion"), SURROUNDINGS("Surroundings"), SIGNALS("Signals"),
-    AUDIO("Audio"), DEVICE("Device"), RECORD("Record"),
+    AUDIO("Audio"), WATCH("Watch"), DEVICE("Device"), RECORD("Record"),
 }
 
 @Composable
@@ -70,6 +70,8 @@ fun TeletranUi(app: TeletranApp) {
                         }
                         Tab.MOTION -> MotionScreen(readings)
                         Tab.SURROUNDINGS -> SurroundingsScreen(readings)
+                        Tab.WATCH ->
+                            WatchScreen(readings.watch, app.acceptWatchData, app::saveAcceptWatchData)
                         Tab.DEVICE -> DeviceScreen(readings)
                         Tab.SIGNALS -> SignalsScreen(readings, rememberAccess(app, BLUETOOTH_CONNECT))
                         Tab.AUDIO -> {

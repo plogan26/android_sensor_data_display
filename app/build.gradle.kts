@@ -4,9 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appName = providers.gradleProperty("appName").orNull?.trim().orEmpty()
-require(appName.isNotEmpty()) { "Set appName in gradle.properties" }
-
 android {
     namespace = "com.teletran01.app"
     compileSdk = 35
@@ -15,11 +12,11 @@ android {
         applicationId = "com.teletran01.app"
         minSdk = 33 // Android 13, which the S23 Ultra launched with
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1.0"
-        // Quoted, with backslashes and quotes escaped, so that Android keeps the text as written.
-        val escaped = appName.replace(Regex("""[\\'"]""")) { "\\" + it.value }
-        resValue("string", "app_name", "\"$escaped\"")
+        versionCode = rootProject.extra["versionCode"] as Int
+        versionName = rootProject.extra["versionName"] as String
+        resValue("string", "app_name", rootProject.extra["appNameResource"] as String)
+        val acceptWatchData = providers.gradleProperty("acceptWatchData").get().toBooleanStrict()
+        buildConfigField("boolean", "ACCEPT_WATCH_DATA", "$acceptWatchData")
     }
     signingConfigs.getByName("debug") {
         // Optional and not in git: copy your own key here on each computer you build with, so that
@@ -30,7 +27,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    sourceSets["main"].java.srcDir("../shared")
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
@@ -42,6 +43,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     testImplementation("junit:junit:4.13.2")

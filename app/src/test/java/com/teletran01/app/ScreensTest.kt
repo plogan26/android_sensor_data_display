@@ -34,6 +34,10 @@ import com.teletran01.app.sensors.ProximityReading
 import com.teletran01.app.sensors.Readings
 import com.teletran01.app.sensors.SoundReading
 import com.teletran01.app.sensors.Tilt
+import com.teletran01.app.sensors.WatchReading
+import com.teletran01.app.sensors.WatchStatus
+import com.teletran01.app.shared.WatchMessage
+import com.teletran01.app.ui.WatchScreen
 import com.teletran01.app.ui.DeviceScreen
 import com.teletran01.app.ui.MotionScreen
 import com.teletran01.app.ui.SurroundingsScreen
@@ -166,6 +170,28 @@ class ScreensTest {
         compose.onNodeWithText("Touch: 1 finger").assertIsDisplayed()
         compose.onNodeWithTag("touch pad").performTouchInput { up(0) }
         compose.onNodeWithText("Touch: None").assertIsDisplayed()
+    }
+
+    @Test fun watch() {
+        val reading = WatchReading(
+            WatchStatus.CONNECTED, "Galaxy Watch6", WatchMessage(64, false, true, 72, true),
+        )
+        show("watch") { WatchScreen(reading, accept = true) {} }
+        compose.onNodeWithText("Receiving from Galaxy Watch6").assertIsDisplayed()
+        compose.onNodeWithText("Battery: 64%").assertIsDisplayed()
+        compose.onNodeWithText("72 bpm").assertIsDisplayed()
+    }
+
+    @Test fun refusingWatchDataIsSavedAndHidesItFromRecording() {
+        val app = RuntimeEnvironment.getApplication() as TeletranApp
+        show("watch_waiting") { TeletranUi(app) }
+        compose.onNode(hasText("Watch") and isSelectable()).performClick()
+        compose.onNodeWithText("Accept watch data").performClick()
+        compose.onNodeWithText("Off. Nothing is requested from your watch.").assertIsDisplayed()
+        assertEquals(false, app.getSharedPreferences("settings", 0).getBoolean("accept_watch_data", true))
+        compose.onNode(hasText("Record") and isSelectable()).performClick()
+        compose.onNodeWithText("Heart rate").assertDoesNotExist()
+        compose.onNodeWithText("Sound level").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun everyTabOpens() {

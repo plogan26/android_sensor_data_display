@@ -71,7 +71,9 @@ fun RecordScreen(app: TeletranApp) {
     val scope = LocalLifecycleOwner.current.lifecycleScope // outlives a switch to another tab
     val status by app.recordings.status.collectAsStateWithLifecycle()
 
-    var chosen by rememberSaveable { mutableStateOf(RecordableSensor.entries.toList()) }
+    val available = RecordableSensor.entries.filter { it.group != "Watch" || app.acceptWatchData }
+    var ticked by rememberSaveable { mutableStateOf(RecordableSensor.entries.toList()) }
+    val chosen = ticked.filter { it in available }
     var interval by rememberSaveable { mutableStateOf("1") }
     var timed by rememberSaveable { mutableStateOf(false) }
     var hours by rememberSaveable { mutableStateOf("0") }
@@ -158,22 +160,22 @@ fun RecordScreen(app: TeletranApp) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     BoxButton(
-                        "Select all", { chosen = RecordableSensor.entries.toList() },
+                        "Select all", { ticked = available },
                         Modifier.weight(1f), enabled = !status.active,
                     )
                     BoxButton(
-                        "Clear all", { chosen = emptyList() }, Modifier.weight(1f),
+                        "Clear all", { ticked = emptyList() }, Modifier.weight(1f),
                         enabled = !status.active,
                     )
                 }
-                RecordableSensor.entries.groupBy { it.group }.forEach { (group, sensors) ->
+                available.groupBy { it.group }.forEach { (group, sensors) ->
                     Text(group, Modifier.padding(top = 4.dp), style = BodyStyle)
                     sensors.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth()) {
                             pair.forEach { sensor ->
                                 SensorBox(
                                     sensor, sensor in chosen, !status.active, Modifier.weight(1f),
-                                ) { on -> chosen = if (on) chosen + sensor else chosen - sensor }
+                                ) { on -> ticked = if (on) ticked + sensor else ticked - sensor }
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }

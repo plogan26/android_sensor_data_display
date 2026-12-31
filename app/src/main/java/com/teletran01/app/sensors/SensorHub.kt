@@ -47,6 +47,9 @@ class SensorHub(private val context: Context) {
 
     private val sound = SoundSource(context) { reading -> state.update { it.copy(sound = reading) } }
 
+    private val watch = WatchSource(context, scope) { watch -> state.update { it.copy(watch = watch) } }
+    private var watchAccepted = false
+
     private val listeners = mutableSetOf<Any>()
     private val holders = mutableSetOf<Any>()
     private var polling: Job? = null
@@ -56,13 +59,14 @@ class SensorHub(private val context: Context) {
             compass.start()
             motion.start()
             surroundings.start()
+            if (watchAccepted) watch.start()
             wifi.start()
             startPermissionBound()
             polling = scope.launch {
                 while (isActive) {
                     state.update {
                         it.copy(
-                            bluetooth = bluetooth.poll(),
+                            bluetooth = bluetooth.poll().withWatchBattery(it.watch),
                             wifi = wifi.poll(),
                             cellular = cellular.poll(),
                             battery = device.battery(),
@@ -82,6 +86,7 @@ class SensorHub(private val context: Context) {
             compass.stop()
             motion.stop()
             surroundings.stop()
+            watch.stop()
             bluetooth.stop()
             wifi.stop()
             cellular.stop()
@@ -99,6 +104,11 @@ class SensorHub(private val context: Context) {
 
     fun stopListening(listener: Any) {
         if (listeners.remove(listener) && listeners.isEmpty()) sound.stop()
+    }
+
+    fun setWatchAccepted(accepted: Boolean) {
+        watchAccepted = accepted
+        if (accepted && holders.isNotEmpty()) watch.start() else watch.stop()
     }
 
     /** Starts whatever a newly granted permission has unlocked. */
