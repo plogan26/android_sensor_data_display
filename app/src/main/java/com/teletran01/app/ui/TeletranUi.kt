@@ -45,7 +45,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.teletran01.app.TeletranApp
 import com.teletran01.app.sensors.has
 
-enum class Tab(val label: String) { LOCATION("Location"), SIGNALS("Signals"), AUDIO("Audio"), RECORD("Record") }
+enum class Tab(val label: String) {
+    LOCATION("Location"), MOTION("Motion"), SURROUNDINGS("Surroundings"), SIGNALS("Signals"),
+    AUDIO("Audio"), DEVICE("Device"), RECORD("Record"),
+}
 
 @Composable
 fun TeletranUi(app: TeletranApp) {
@@ -65,6 +68,9 @@ fun TeletranUi(app: TeletranApp) {
                             )
                             LocationScreen(readings, access, mapState, app.mapKey, app::saveMapKey)
                         }
+                        Tab.MOTION -> MotionScreen(readings)
+                        Tab.SURROUNDINGS -> SurroundingsScreen(readings)
+                        Tab.DEVICE -> DeviceScreen(readings)
                         Tab.SIGNALS -> SignalsScreen(readings, rememberAccess(app, BLUETOOTH_CONNECT))
                         Tab.AUDIO -> {
                             val access = rememberAccess(app, RECORD_AUDIO)
@@ -83,21 +89,24 @@ fun TeletranUi(app: TeletranApp) {
     }
 }
 
+/** Two rows, so that every tab stays visible and its name readable. */
 @Composable
 private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(48.dp)) {
-        Tab.entries.forEach { tab ->
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .background(if (tab == current) Selected else Color.Black)
-                    .border(2.dp, Line)
-                    .selectable(tab == current, role = Role.Tab) { onSelect(tab) },
-                contentAlignment = Alignment.Center,
-            ) {
-                val color = if (tab == current) ValueColor else LabelColor
-                Text(tab.label, style = HeadingStyle.copy(color = color))
+    Tab.entries.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth().height(44.dp)) {
+            row.forEach { tab ->
+                Box(
+                    Modifier
+                        .weight(if (tab == Tab.SURROUNDINGS) 1.4f else 1f) // the longest name
+                        .fillMaxSize()
+                        .background(if (tab == current) Selected else Color.Black)
+                        .border(2.dp, Line)
+                        .selectable(tab == current, role = Role.Tab) { onSelect(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val color = if (tab == current) ValueColor else LabelColor
+                    Text(tab.label, style = BodyStyle.copy(color = color), maxLines = 1)
+                }
             }
         }
     }

@@ -11,18 +11,34 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import com.teletran01.app.sensors.Axes
+import com.teletran01.app.sensors.AxisHistory
+import com.teletran01.app.sensors.BatteryReading
 import com.teletran01.app.sensors.BluetoothReading
 import com.teletran01.app.sensors.HeadingReading
 import com.teletran01.app.sensors.LocationReading
+import com.teletran01.app.sensors.MotionSensor
 import com.teletran01.app.sensors.NetworkReading
+import com.teletran01.app.sensors.ProximityReading
 import com.teletran01.app.sensors.Readings
 import com.teletran01.app.sensors.SoundReading
+import com.teletran01.app.sensors.Tilt
+import com.teletran01.app.ui.DeviceScreen
+import com.teletran01.app.ui.MotionScreen
+import com.teletran01.app.ui.SurroundingsScreen
+import com.teletran01.app.ui.Tab
+import com.teletran01.app.ui.TeletranUi
 import com.teletran01.app.ui.Access
 import com.teletran01.app.ui.AudioScreen
 import com.teletran01.app.ui.CartoTiles
@@ -31,6 +47,7 @@ import com.teletran01.app.ui.MapState
 import com.teletran01.app.ui.RecordScreen
 import com.teletran01.app.ui.SignalsScreen
 import java.io.File
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +61,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Runs each screen at the S23 Ultra's size and saves a picture in build/screens. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w384dp-h740dp-450dpi")
+@Config(sdk = [34], qualifiers = "w384dp-h690dp-450dpi")
 class ScreensTest {
     @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
@@ -55,6 +72,17 @@ class ScreensTest {
             BluetoothReading("AA", "Headphones", 80, -61),
             BluetoothReading("BB", "Watch", 55, null),
         ),
+        tilt = Tilt(12.4f, -6.2f),
+        motion = MotionSensor.entries.associateWith { sensor ->
+            val size = if (sensor == MotionSensor.GYROSCOPE) 60f else 3f
+            val rest = if (sensor.ordinal % 2 == 0) 9.8f else 0f
+            AxisHistory(List(100) { Axes(size * sin(it / 6f), size * sin(it / 9f + 1), rest) })
+        },
+        light = 320f,
+        proximity = ProximityReading(5f, near = false),
+        magnetic = Axes(21f, -32f, 28f),
+        battery = BatteryReading(80, "On battery", 31.2f, 4.05f, -420),
+        thermalLevel = 0,
         wifi = NetworkReading("Home", -48, 0, true),
         cellular = NetworkReading("Carrier (5G)", -95, 0, false),
     )
@@ -76,6 +104,8 @@ class ScreensTest {
     @Test fun location() {
         show("location") { LocationScreen(readings, Access(true) {}, MapState(), "test-key") {} }
         compose.onNodeWithText("Longitude: -71.058900°").assertIsDisplayed()
+        compose.onNodeWithText("Pitch: 12°").assertIsDisplayed()
+        compose.onNodeWithText("Roll: -6°").assertIsDisplayed()
         compose.onNodeWithText("Altitude: 44 m (143 ft)").assertIsDisplayed()
     }
 
@@ -107,6 +137,46 @@ class ScreensTest {
         compose.onNodeWithText("Watch (55% / signal n/a)").assertIsDisplayed()
     }
 
+    @Test fun motion() {
+        show("motion") { MotionScreen(readings) }
+        compose.onNodeWithText("Pitch: 12.4°").assertIsDisplayed()
+        compose.onNodeWithText("Right edge raised").assertIsDisplayed()
+        compose.onNodeWithText("Linear acceleration (m/s²):").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun surroundings() {
+        show("surroundings") { SurroundingsScreen(readings) }
+        compose.onNodeWithText("320 lux").assertIsDisplayed()
+        compose.onNodeWithText("Clear").assertIsDisplayed()
+        compose.onNodeWithText("47 µT").assertIsDisplayed()
+    }
+
+    @Test fun device() {
+        show("device") { DeviceScreen(readings) }
+        compose.onNodeWithText("Battery: 80%").assertIsDisplayed()
+        compose.onNodeWithText("Thermal status: Normal").assertIsDisplayed()
+        compose.onNodeWithText("Touch: None").assertIsDisplayed()
+        compose.onNodeWithTag("touch pad").performTouchInput {
+            down(0, center)
+            down(1, center / 2f)
+        }
+        compose.onNodeWithText("Touch: 2 fingers").assertIsDisplayed()
+        save("device_touched")
+        compose.onNodeWithTag("touch pad").performTouchInput { up(1) }
+        compose.onNodeWithText("Touch: 1 finger").assertIsDisplayed()
+        compose.onNodeWithTag("touch pad").performTouchInput { up(0) }
+        compose.onNodeWithText("Touch: None").assertIsDisplayed()
+    }
+
+    @Test fun everyTabOpens() {
+        val app = RuntimeEnvironment.getApplication() as TeletranApp
+        show("tabs") { TeletranUi(app) }
+        for (tab in Tab.entries) {
+            compose.onNode(hasText(tab.label) and isSelectable()).performClick().assertIsSelected()
+        }
+        save("tabs_record")
+    }
+
     @Test fun audio() {
         val history = List(200) { 48f + 14f * kotlin.math.sin(it / 9f) + it % 5 }
         val sound = SoundReading(
@@ -132,7 +202,7 @@ class ScreensTest {
         field.performScrollTo().performTextReplacement("0")
         compose.onNodeWithText("Start recording").assertIsNotEnabled()
         field.performTextReplacement("600")
-        compose.onNodeWithText("Records every 10 min").assertIsDisplayed()
+        compose.onNodeWithText("Records every 10 min").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Start recording").assertIsEnabled()
         compose.onNodeWithText("Set a time").performScrollTo().performClick()
         save("record_timed")

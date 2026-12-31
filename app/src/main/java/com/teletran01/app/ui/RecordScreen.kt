@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -118,14 +119,6 @@ fun RecordScreen(app: TeletranApp) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Panel {
-                Text("Sensors to record:", style = TitleStyle)
-                RecordableSensor.entries.forEach { sensor ->
-                    SensorRow(sensor, sensor in chosen, !status.active) { on ->
-                        chosen = if (on) chosen + sensor else chosen - sensor
-                    }
-                }
-            }
-            Panel {
                 Text("Time between samples:", style = TitleStyle)
                 Row(
                     Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp),
@@ -158,6 +151,35 @@ fun RecordScreen(app: TeletranApp) {
                     }
                 }
             }
+            Panel {
+                Text("Sensors to record:", style = TitleStyle)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BoxButton(
+                        "Select all", { chosen = RecordableSensor.entries.toList() },
+                        Modifier.weight(1f), enabled = !status.active,
+                    )
+                    BoxButton(
+                        "Clear all", { chosen = emptyList() }, Modifier.weight(1f),
+                        enabled = !status.active,
+                    )
+                }
+                RecordableSensor.entries.groupBy { it.group }.forEach { (group, sensors) ->
+                    Text(group, Modifier.padding(top = 4.dp), style = BodyStyle)
+                    sensors.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth()) {
+                            pair.forEach { sensor ->
+                                SensorBox(
+                                    sensor, sensor in chosen, !status.active, Modifier.weight(1f),
+                                ) { on -> chosen = if (on) chosen + sensor else chosen - sensor }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
         Panel {
             StatusText(status, exportMessage)
@@ -183,7 +205,8 @@ fun RecordScreen(app: TeletranApp) {
                     )
                 }
                 BoxButton(
-                    "Export to Excel", { saveAs.launch(exportName(context.getString(R.string.app_name))) }, Modifier.weight(1f),
+                    "Export to Excel", { saveAs.launch(exportName(context.getString(R.string.app_name))) },
+                    Modifier.weight(1f),
                     enabled = !status.active && status.hasData && !exporting,
                 )
             }
@@ -249,22 +272,22 @@ private fun StatusText(status: RecordingStatus, exportMessage: String?) {
 }
 
 @Composable
-private fun SensorRow(
-    sensor: RecordableSensor, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit,
+private fun SensorBox(
+    sensor: RecordableSensor,
+    checked: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .toggleable(checked, enabled, Role.Checkbox, onChange),
+        modifier.heightIn(min = 48.dp).toggleable(checked, enabled, Role.Checkbox, onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
-            checked, null, Modifier.padding(horizontal = 12.dp), enabled,
+            checked, null, Modifier.padding(horizontal = 8.dp), enabled,
             CheckboxDefaults.colors(uncheckedColor = Line, checkmarkColor = Color.Black),
         )
-        Column {
-            Text(sensor.label, style = HeadingStyle.copy(color = ValueColor))
-            Text(sensor.detail, style = BodyStyle)
-        }
+        Text(sensor.label, style = BodyStyle.copy(color = ValueColor))
     }
 }
 

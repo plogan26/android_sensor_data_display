@@ -36,11 +36,12 @@ import com.teletran01.app.sensors.SoundReading
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-private val Grid = Color(0xFF333333)
 private val Mark = Color(0xFFC8C8C8)
-private val AxisStyle = BodyStyle.copy(fontSize = 12.sp)
 private const val MIN_DB = 20f
 private const val MAX_DB = 120f
+private val LevelTicks = (20..120 step 5).map {
+    Tick(fraction(it.toFloat()), if (it % 20 == 0) "$it" else null)
+}
 
 @Composable
 fun AudioScreen(sound: SoundReading?, access: Access) {
@@ -57,9 +58,7 @@ fun AudioScreen(sound: SoundReading?, access: Access) {
                     style = TitleStyle.copy(fontSize = 52.sp, color = ValueColor),
                 )
                 Text(sound?.let { loudness(it.level) } ?: "Waiting for the microphone", style = BodyStyle)
-                Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp)) {
-                    meter(measurer, sound?.level)
-                }
+                Meter(sound?.let { fraction(it.level) }, LevelTicks)
             }
         }
         Panel {
@@ -122,34 +121,6 @@ private fun bandLabel(index: Int): String {
 
 private fun fraction(level: Float) = ((level - MIN_DB) / (MAX_DB - MIN_DB)).coerceIn(0f, 1f)
 
-/** A scale with a red pointer, like the compass. */
-private fun DrawScope.meter(measurer: TextMeasurer, level: Float?) {
-    val inset = 12.dp.toPx()
-    val width = size.width - 2 * inset
-    val top = 12.dp.toPx()
-    for (db in 20..120 step 5) {
-        val x = inset + width * fraction(db.toFloat())
-        val major = db % 20 == 0
-        drawLine(
-            if (major) Color.White else Line, Offset(x, top),
-            Offset(x, top + (if (major) 12.dp else 7.dp).toPx()), (if (major) 2.dp else 1.dp).toPx(),
-        )
-        if (major) label(measurer, "$db", x, top + 14.dp.toPx())
-    }
-    if (level == null) return
-    val x = inset + width * fraction(level)
-    val half = 6.dp.toPx()
-    drawPath(
-        Path().apply {
-            moveTo(x, top - 1.dp.toPx())
-            lineTo(x - half, 0f)
-            lineTo(x + half, 0f)
-            close()
-        },
-        Accent,
-    )
-}
-
 private fun DrawScope.history(measurer: TextMeasurer, levels: List<Float>) {
     val plot = plotArea(measurer)
     label(measurer, "60 s ago", plot.left + 24.dp.toPx(), plot.bottom + 3.dp.toPx())
@@ -203,9 +174,4 @@ private fun DrawScope.plotArea(measurer: TextMeasurer): Rect {
         }
     }
     return plot
-}
-
-private fun DrawScope.label(measurer: TextMeasurer, text: String, centerX: Float, top: Float) {
-    val layout = measurer.measure(text, AxisStyle)
-    drawText(layout, topLeft = Offset(centerX - layout.size.width / 2f, top))
 }

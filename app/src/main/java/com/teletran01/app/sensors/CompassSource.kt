@@ -8,11 +8,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.abs
 
-/** Compass heading from the fused accelerometer, gyroscope and magnetometer. */
+/** Compass heading and tilt from the fused accelerometer, gyroscope and magnetometer. */
 class CompassSource(
     context: Context,
     private val location: () -> LocationReading?,
-    private val onReading: (HeadingReading) -> Unit,
+    private val onReading: (HeadingReading, Tilt) -> Unit,
 ) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private val rotation = FloatArray(9)
@@ -45,7 +45,7 @@ class CompassSource(
                 (it.altitudeMeters ?: 0.0).toFloat(), System.currentTimeMillis(),
             ).declination
         } ?: 0f
-        onReading(HeadingReading((magnetic + declination + 360f) % 360f, fix != null))
+        onReading(HeadingReading((magnetic + declination + 360f) % 360f, fix != null), tiltFrom(rotation))
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

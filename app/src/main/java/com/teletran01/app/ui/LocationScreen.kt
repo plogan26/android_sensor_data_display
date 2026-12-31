@@ -45,7 +45,7 @@ fun LocationScreen(
             Field("Longitude", fix?.let { "%.6f°".format(it.longitude) } ?: waiting, TitleStyle)
             Field("Latitude", fix?.let { "%.6f°".format(it.latitude) } ?: waiting, TitleStyle)
         }
-        Box(Modifier.fillMaxWidth().height(206.dp)) {
+        Box(Modifier.fillMaxWidth().height(180.dp)) {
             if (editingKey) {
                 MapKeyForm(
                     current = mapKey,
@@ -74,11 +74,21 @@ fun LocationScreen(
                 BoxButton("Allow location access", access.request, Modifier.align(Alignment.Center))
             }
         }
-        Box(
-            Modifier.fillMaxWidth().weight(1f).border(2.dp, Line).padding(12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Compass(readings.heading)
+        Panel(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth()) {
+                val tilt = readings.tilt
+                Field(
+                    "Pitch", tilt?.let { "${fixed(it.pitch, 0)}°" } ?: "–", HeadingStyle,
+                    Modifier.weight(1f),
+                )
+                Field(
+                    "Roll", tilt?.let { "${fixed(it.roll, 0)}°" } ?: "–", HeadingStyle,
+                    Modifier.weight(1f),
+                )
+            }
+            Box(Modifier.fillMaxSize().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                Compass(readings.heading)
+            }
         }
         Panel {
             Field("Altitude", fix?.let(::altitudeText) ?: waiting, TitleStyle)

@@ -4,16 +4,26 @@ import com.teletran01.app.recording.RecordableSensor
 import com.teletran01.app.recording.RecordingStore
 import com.teletran01.app.recording.XlsxWriter
 import com.teletran01.app.recording.nextSampleMs
+import com.teletran01.app.sensors.Axes
+import com.teletran01.app.sensors.AxisHistory
+import com.teletran01.app.sensors.BatteryReading
 import com.teletran01.app.sensors.BluetoothReading
 import com.teletran01.app.sensors.ConnectionTimer
 import com.teletran01.app.sensors.HeadingReading
 import com.teletran01.app.sensors.LocationReading
+import com.teletran01.app.sensors.MotionSensor
 import com.teletran01.app.sensors.NetworkReading
+import com.teletran01.app.sensors.ProximityReading
 import com.teletran01.app.sensors.Readings
+import com.teletran01.app.sensors.Tilt
+import com.teletran01.app.sensors.milliamps
+import com.teletran01.app.sensors.tiltFrom
 import com.teletran01.app.ui.durationMs
 import com.teletran01.app.ui.exportName
+import com.teletran01.app.ui.fixed
 import com.teletran01.app.ui.headingText
 import com.teletran01.app.ui.intervalText
+import com.teletran01.app.ui.niceRange
 import java.io.File
 import java.util.TimeZone
 import java.util.zip.ZipFile
@@ -38,6 +48,13 @@ class RecordingTest {
             BluetoothReading("AA", "Sam's <Buds> [L/R]: a very long device name", 80, -61),
             BluetoothReading("BB", "Watch", null, null),
         ),
+        tilt = Tilt(12.5f, -3f),
+        motion = MotionSensor.entries.associateWith { AxisHistory(listOf(Axes(0f, 0.5f, 9.8f))) },
+        light = 320f,
+        proximity = ProximityReading(5f, near = false),
+        magnetic = Axes(3f, 4f, 0f),
+        battery = BatteryReading(80, "On battery", 31.2f, 4.05f, -420),
+        thermalLevel = 0,
         wifi = NetworkReading("Home & Away", -48, 0, true),
         cellular = NetworkReading("Carrier (5G)", -95, 0, false),
     )
@@ -68,8 +85,10 @@ class RecordingTest {
             .map { it.groupValues[1] }.toList()
         assertEquals(
             listOf(
-                "Location", "Altitude", "Compass", "BT Sam's &lt;Buds&gt; -L-R-- a very l",
-                "BT Watch", "Wi-Fi", "Cellular", "Sound",
+                "Location", "Altitude", "Compass", "Motion - Rotation", "Motion - Accelerometer",
+                "Motion - Gyroscope", "Motion - Gravity", "Motion - Linear acceleration", "Light",
+                "Proximity", "Magnetic field", "BT Sam's &lt;Buds&gt; -L-R-- a very l",
+                "BT Watch", "Wi-Fi", "Cellular", "Sound", "Battery", "Thermal status",
             ),
             names,
         )
@@ -88,6 +107,28 @@ class RecordingTest {
         file.outputStream().use(reopened::export)
         val sheet = entry(file, "xl/worksheets/sheet1.xml")
         assertEquals(2, Regex("<row ").findAll(sheet).count())
+    }
+
+    @Test fun pitchAndRollAreRecordedOnlyUnderMotion() {
+        val sheets = all.flatMap { it.rows(readings, 0) }
+            .filter { row -> row.headers.any { "Pitch" in it || "Roll" in it } }.map { it.title }
+        assertEquals(listOf("Motion - Rotation"), sheets)
+    }
+
+    @Test fun tilt() {
+        // Rows are east, north and up, as seen by the phone's x, y and z axes.
+        fun up(x: Float, y: Float, z: Float) = tiltFrom(floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, x, y, z))
+        assertEquals(0f, up(0f, 0f, 1f).pitch, 0f)
+        assertEquals(90f, up(0f, 1f, 0f).pitch, 0.01f) // upright
+        assertEquals(0f, up(0f, 1f, 0f).roll, 0.01f)
+        assertEquals(90f, up(-1f, 0f, 0f).roll, 0.01f) // on its right side
+        assertEquals(30f, up(0f, 0.5f, 0.866f).pitch, 0.01f)
+    }
+
+    @Test fun batteryCurrentUnits() {
+        assertEquals(-420, milliamps(-420_000)) // as Android specifies
+        assertEquals(-420, milliamps(-420)) // as many Samsung phones report
+        assertNull(milliamps(Int.MIN_VALUE))
     }
 
     @Test fun staleFixIsBlank() {
@@ -133,6 +174,9 @@ class RecordingTest {
     }
 
     @Test fun formatting() {
+        assertEquals("0", fixed(-0.3f, 0))
+        assertEquals("-1.5", fixed(-1.46f, 1))
+        assertEquals(listOf(2, 2, 10, 20, 500), listOf(0f, 1.9f, 9.8f, 10.1f, 480f).map(::niceRange))
         assertEquals("Records every 1 s", intervalText(1))
         assertEquals("Records every 10 min", intervalText(600))
         assertEquals("Records every 1 h 1 min 5 s", intervalText(3665))

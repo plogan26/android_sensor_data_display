@@ -30,9 +30,17 @@ class SensorHub(private val context: Context) {
     private val location = LocationSource(context) { fix ->
         state.update { it.copy(location = fix) }
     }
-    private val compass = CompassSource(context, { state.value.location }) { heading ->
-        state.update { it.copy(heading = heading) }
+    private val compass = CompassSource(context, { state.value.location }) { heading, tilt ->
+        state.update { it.copy(heading = heading, tilt = tilt) }
     }
+    private val motion = MotionSource(context) { motion -> state.update { it.copy(motion = motion) } }
+    private val surroundings = SurroundingsSource(
+        context,
+        onLight = { lux -> state.update { it.copy(light = lux) } },
+        onProximity = { proximity -> state.update { it.copy(proximity = proximity) } },
+        onMagnetic = { field -> state.update { it.copy(magnetic = field) } },
+    )
+    private val device = DeviceSource(context)
     private val bluetooth = BluetoothSource(context)
     private val wifi = WifiSource(context)
     private val cellular = CellularSource(context)
@@ -46,6 +54,8 @@ class SensorHub(private val context: Context) {
     fun acquire(holder: Any) {
         if (holders.add(holder) && holders.size == 1) {
             compass.start()
+            motion.start()
+            surroundings.start()
             wifi.start()
             startPermissionBound()
             polling = scope.launch {
@@ -55,6 +65,8 @@ class SensorHub(private val context: Context) {
                             bluetooth = bluetooth.poll(),
                             wifi = wifi.poll(),
                             cellular = cellular.poll(),
+                            battery = device.battery(),
+                            thermalLevel = device.thermalLevel(),
                         )
                     }
                     delay(1000)
@@ -68,6 +80,8 @@ class SensorHub(private val context: Context) {
             polling?.cancel()
             location.stop()
             compass.stop()
+            motion.stop()
+            surroundings.stop()
             bluetooth.stop()
             wifi.stop()
             cellular.stop()

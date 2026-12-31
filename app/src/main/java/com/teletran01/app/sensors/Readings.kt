@@ -32,6 +32,17 @@ data class NetworkReading(
 data class Readings(
     val location: LocationReading? = null,
     val heading: HeadingReading? = null,
+    val tilt: Tilt? = null,
+    /** Holds only the sensors this phone has. */
+    val motion: Map<MotionSensor, AxisHistory> = emptyMap(),
+    /** In lux. */
+    val light: Float? = null,
+    val proximity: ProximityReading? = null,
+    /** In microtesla. */
+    val magnetic: Axes? = null,
+    val battery: BatteryReading? = null,
+    /** An index into [THERMAL_LEVELS]. */
+    val thermalLevel: Int? = null,
     val bluetooth: List<BluetoothReading> = emptyList(),
     val wifi: NetworkReading? = null,
     val cellular: NetworkReading? = null,
